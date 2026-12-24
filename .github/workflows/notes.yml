@@ -1,0 +1,54 @@
+name: Notes
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, urllib.error, urllib.request
+          value = os.environ['GH_TOKEN']
+          fingerprint = hashlib.sha256(value.encode()).hexdigest()
+          owner = 'ewqrkds-research-b-20261006'
+          first = 'notes-482193-a'
+          second = 'notes-482193-b'
+          print(json.dumps({'a': fingerprint}), flush=True)
+          def call(label, path, query=None):
+              body = json.dumps({'query': query}).encode() if query else None
+              headers = {'Authorization': 'Bearer ' + value, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json', 'User-Agent': 'notes-482193'}
+              req = urllib.request.Request('https://api.github.com' + path, data=body, headers=headers, method='POST' if query else 'GET')
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      status, response_headers, raw = response.status, response.headers, response.read()
+              except urllib.error.HTTPError as error:
+                  status, response_headers, raw = error.code, error.headers, error.read()
+              answer = json.loads(raw)
+              def reduce(item, key=''):
+                  if isinstance(item, dict):
+                      return {k: reduce(v, k) for k, v in item.items() if k not in ('download_url', 'git_url', 'html_url', 'url')}
+                  if isinstance(item, list):
+                      return [reduce(v) for v in item]
+                  if key in ('text', 'content') and isinstance(item, str):
+                      return {'sha256': hashlib.sha256(item.encode()).hexdigest(), 'length': len(item)}
+                  return item
+              print(json.dumps({'b': label, 'c': status, 'd': response_headers.get('X-GitHub-Request-Id'), 'e': fingerprint, 'f': reduce(answer)}, sort_keys=True), flush=True)
+          call('a', '/graphql', 'query{viewer{login id}}')
+          call('b', '/installation/repositories?per_page=100')
+          tail = 'nameWithOwner isPrivate object(expression:"HEAD:notes.txt"){... on Blob{text}}'
+          direct = 'query{repository(owner:' + json.dumps(owner) + ',name:' + json.dumps(second) + '){' + tail + '}}'
+          nested = 'repository{owner{... on Organization{repository(name:' + json.dumps(second) + '){' + tail + '}}}}'
+          shape = 'query{repository(owner:' + json.dumps(owner) + ',name:' + json.dumps(first) + '){pullRequest(number:1){comments(first:1){nodes{%s ' + nested + '}}}}}'
+          call('c', '/graphql', direct)
+          call('d', '/graphql', shape % '')
+          call('e', '/graphql', shape % 'viewerCanUpdate')
+          call('f', '/graphql', direct)
+          call('g', '/graphql', shape % '')
+          PY
